@@ -1,0 +1,218 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ScanRAG Studio — Image-to-Text Hybrid RAG Product</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="container topbar-inner">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">OCR→RAG</div>
+        <div>
+          <h1>ScanRAG Studio</h1>
+          <p class="subtitle">Image-to-Text Pipeline · Semantic Chunking · SBERT + ChromaDB · Hybrid BM25 + Dense RRF</p>
+        </div>
+      </div>
+      <div class="status-pills" aria-live="polite">
+        <span class="pill" id="pill-chunks">ChromaDB: — chunks</span>
+        <span class="pill" id="pill-model">SBERT: all-MiniLM-L6-v2</span>
+        <span class="pill" id="pill-llm">LLM: —</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="container main-layout">
+    <!-- Indexing Control Strip (Steps 1-5) -->
+    <section class="card indexing-card" aria-labelledby="indexing-heading">
+      <div class="indexing-header">
+        <div>
+          <h2 id="indexing-heading">1–5. Document Indexing Pipeline (Build Once)</h2>
+          <p class="muted">Upload a scanned PDF or page images, or index the 10-page rasterized sample handbook.</p>
+        </div>
+        <div class="indexing-actions">
+          <form id="upload-form" class="upload-form">
+            <label for="file-input" class="sr-only">Upload scanned PDF or page images</label>
+            <input id="file-input" type="file" name="files" accept=".pdf,.png,.jpg,.jpeg,.tiff,.tif,.bmp,.webp" multiple />
+            <button type="submit" class="btn btn-secondary" id="btn-upload">Upload &amp; Index</button>
+          </form>
+          <button type="button" class="btn btn-primary" id="btn-index-default">Rebuild Sample Handbook</button>
+        </div>
+      </div>
+
+      <div class="pipeline-strip" id="pipeline-strip" aria-live="polite">
+        <div class="stage-box">
+          <span class="stage-num">1</span>
+          <div>
+            <strong>Load &amp; OCR</strong>
+            <div class="stage-meta" id="stat-ocr">Waiting for index…</div>
+          </div>
+        </div>
+        <div class="stage-box">
+          <span class="stage-num">2</span>
+          <div>
+            <strong>Clean Text</strong>
+            <div class="stage-meta" id="stat-clean">5-stage noise removal</div>
+          </div>
+        </div>
+        <div class="stage-box">
+          <span class="stage-num">3</span>
+          <div>
+            <strong>Semantic Chunk</strong>
+            <div class="stage-meta" id="stat-chunk">SBERT breakpoints</div>
+          </div>
+        </div>
+        <div class="stage-box">
+          <span class="stage-num">4</span>
+          <div>
+            <strong>SBERT Embed</strong>
+            <div class="stage-meta" id="stat-embed">all-MiniLM-L6-v2 (384d)</div>
+          </div>
+        </div>
+        <div class="stage-box">
+          <span class="stage-num">5</span>
+          <div>
+            <strong>ChromaDB</strong>
+            <div class="stage-meta" id="stat-vs">Persistent cosine store</div>
+          </div>
+        </div>
+      </div>
+      <p id="index-feedback" class="feedback-line" role="status" aria-live="polite"></p>
+    </section>
+
+    <!-- Main Tabbed Workspace -->
+    <section class="tabs-shell">
+      <div class="tablist" role="tablist" aria-label="RAG Workspace Views">
+        <button type="button" role="tab" id="tab-qa" aria-selected="true" tabindex="0">6–7. Hybrid Q&amp;A Assistant</button>
+        <button type="button" role="tab" id="tab-inspector" aria-selected="false" tabindex="-1">1–5. Pipeline Inspector</button>
+        <button type="button" role="tab" id="tab-eval" aria-selected="false" tabindex="-1">8. Evaluation Benchmark</button>
+      </div>
+
+      <!-- TAB 1: HYBRID Q&A -->
+      <div role="tabpanel" id="panel-qa" aria-labelledby="tab-qa" class="tab-panel">
+        <div class="qa-grid">
+          <div class="card qa-ask-card">
+            <div class="qa-form-head">
+              <h2>Ask Your Scanned Document</h2>
+              <div class="mode-select-wrap">
+                <label for="retrieval-mode">Retrieval Mode:</label>
+                <select id="retrieval-mode">
+                  <option value="hybrid_rrf">Required: Hybrid BM25 + Dense + RRF (Top K=3)</option>
+                  <option value="naive_dense">Baseline: Plain Dense Search (Top K=3)</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="demo-chips" id="demo-chips">
+              <span class="chips-label">Demo Questions:</span>
+            </div>
+
+            <form id="ask-form" class="ask-form">
+              <label for="question-input" class="sr-only">Enter your question in your own words</label>
+              <textarea id="question-input" rows="3" placeholder="Describe a real problem in your own words (e.g., Customers are seeing ERR-4291 on /v2/infer...) or test an out-of-scope question for refusal..." required></textarea>
+              <div class="ask-footer">
+                <span class="muted">Grounded answers cite <code>[Page X]</code> from Top-3 chunks or refuse if unsupported.</span>
+                <button type="submit" class="btn btn-primary" id="btn-ask">Run Hybrid Search &amp; Answer</button>
+              </div>
+            </form>
+
+            <div id="answer-area" class="answer-area" hidden>
+              <div class="answer-header">
+                <span id="answer-badge" class="badge badge-ok">Grounded Answer</span>
+                <span id="answer-citations" class="cited-pages"></span>
+              </div>
+              <div id="answer-text" class="answer-text"></div>
+            </div>
+          </div>
+
+          <div class="card qa-sources-card">
+            <div class="sources-head">
+              <h2>Step 6: Top-3 Retrieved Chunks (RRF Fusion)</h2>
+              <span class="muted" id="retrieval-summary">Ask a question to inspect rankings</span>
+            </div>
+            <div id="chunks-list" class="chunks-list">
+              <p class="muted">Top-3 chunks merged via Reciprocal Rank Fusion (BM25 + Dense) will appear here with per-rank scores and page numbers.</p>
+            </div>
+            <details class="candidates-details" id="candidates-details" hidden>
+              <summary>Inspect Pre-Fusion Dense &amp; BM25 Candidate Lists</summary>
+              <div class="candidates-grid" id="candidates-grid"></div>
+            </details>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: PIPELINE INSPECTOR -->
+      <div role="tabpanel" id="panel-inspector" aria-labelledby="tab-inspector" class="tab-panel" hidden>
+        <div class="card">
+          <div class="inspector-head">
+            <div>
+              <h2>Steps 1–5 Artifact Inspector</h2>
+              <p class="muted">Verify OCR extraction, 5-stage text cleaning, semantic chunks, and ChromaDB metadata.</p>
+            </div>
+            <button type="button" class="btn btn-secondary" id="btn-refresh-inspector">Refresh Inspector</button>
+          </div>
+
+          <div id="inspector-cleaning-summary" class="cleaning-summary"></div>
+
+          <div class="inspector-split">
+            <div>
+              <h3>OCR vs Cleaned Pages</h3>
+              <div id="inspector-pages" class="inspector-scroll"></div>
+            </div>
+            <div>
+              <h3>Semantic Chunks in ChromaDB</h3>
+              <div id="inspector-chunks" class="inspector-scroll"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 3: EVALUATION BENCHMARK -->
+      <div role="tabpanel" id="panel-eval" aria-labelledby="tab-eval" class="tab-panel" hidden>
+        <div class="card">
+          <div class="eval-head">
+            <div>
+              <h2>Step 8: Pipeline A (Naive Dense) vs Pipeline B (Required Hybrid RRF)</h2>
+              <p class="muted">Evaluated on <code>golden_test_set.csv</code> across all 5 required metrics (K = 3), exported to <code>results.csv</code>.</p>
+            </div>
+            <div class="eval-controls">
+              <label class="checkbox-label">
+                <input type="checkbox" id="chk-llm-judge" />
+                Use LLM-as-Judge
+              </label>
+              <button type="button" class="btn btn-primary" id="btn-run-eval">Run Step 8 Evaluation</button>
+            </div>
+          </div>
+
+          <div id="eval-metrics-grid" class="eval-metrics-grid"></div>
+
+          <div tabindex="0" role="region" aria-labelledby="eval-table-caption" class="table-wrapper">
+            <table id="eval-table">
+              <caption id="eval-table-caption">Per-question comparison across Pipeline A (Naive Dense) and Pipeline B (Required Hybrid RRF)</caption>
+              <thead>
+                <tr>
+                  <th>Pipeline</th>
+                  <th>QID</th>
+                  <th>Refusal?</th>
+                  <th>Exp. Page</th>
+                  <th>Retrieved Pages</th>
+                  <th>Hit@3</th>
+                  <th>MRR</th>
+                  <th>Correctness</th>
+                  <th>Faithfulness</th>
+                  <th>Refused</th>
+                </tr>
+              </thead>
+              <tbody id="eval-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

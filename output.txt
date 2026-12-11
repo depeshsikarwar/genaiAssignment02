@@ -1,0 +1,147 @@
+============= STEP 0: RUN INFO =============
+Student / team : Depesh Sikarwar (Assignment02)
+Document       : sample_scanned_handbook.pdf
+Python version : 3.12.13
+Libraries      : pymupdf==2.2, pytesseract==0.3.13, sentence-transformers==6.3.0,
+                 chromadb==1.5.9, rank-bm25==0.2.2, google-genai==3.9.0
+OCR engine     : Tesseract 5.5.5
+LLM used       : gemini-3.5-flash-lite (Google Gemini)
+Run started    : 2026-12-11 15:16:59
+
+============= STEP 1: LOAD & EXTRACT (IMAGE TO TEXT) =============
+File: sample_scanned_handbook.pdf
+Pages loaded: 10
+Page | Text layer chars | Images | OCR chars | Method
+1    | 0                | 1      | 1405      | OCR (Tesseract, 220 dpi)
+2    | 0                | 1      | 854       | OCR (Tesseract, 220 dpi)
+3    | 0                | 1      | 1172      | OCR (Tesseract, 220 dpi)
+4    | 0                | 1      | 929       | OCR (Tesseract, 220 dpi)
+5    | 0                | 1      | 835       | OCR (Tesseract, 220 dpi)
+6    | 0                | 1      | 987       | OCR (Tesseract, 220 dpi)
+7    | 0                | 1      | 831       | OCR (Tesseract, 220 dpi)
+8    | 0                | 1      | 813       | OCR (Tesseract, 220 dpi)
+9    | 0                | 1      | 822       | OCR (Tesseract, 220 dpi)
+10   | 0                | 1      | 731       | OCR (Tesseract, 220 dpi)
+Total characters: 9379
+
+============= STEP 2: CLEAN =============
+Characters before cleaning: 9379
+Characters after cleaning : 7707
+Method                    | Count
+Whitespace Removal        | 33
+Header and Footer Removal | 20
+Page Number Removal       | 10
+Duplicate Text Removal    | 8
+Text Normalization        | 9
+--- Sample BEFORE (page 1, first 300 characters) ---
+AETHERCLOUD OPERATIONS & INCIDENT HANDBOOK | INTERNAL v2.4
+
+AetherCloud Engineering Reliability Manual
+
+Standard Operating Procedures for Production Operations & Incident Response
+
+1. Incident Severity Classification & Response SLAs
+
+VERIFIED COPY - INTERNAL ENGINEERING USE ONLY
+VERIFIED COPY - INTE
+--- Sample AFTER (page 1, first 300 characters) ---
+AetherCloud Engineering Reliability Manual
+
+Standard Operating Procedures for Production Operations & Incident Response
+
+1. Incident Severity Classification & Response SLAs
+
+AetherCloud categorizes production incidents into four severity tiers based on customer blast radius and data
+integrity risk.
+
+
+============= STEP 3: CHUNK (SEMANTIC) =============
+Method: Semantic Chunking (split where similarity between neighbouring sentences drops)
+Parameters: model=all-MiniLM-L6-v2, breakpoint_percentile=25, min_chars=180,
+            max_chars=900, never across pages
+Number of chunks: 18
+Chunk length (characters): min 189 | avg 426 | max 852
+--- Sample chunk 1 ---
+id: p01_c000 | metadata: page 1
+AetherCloud Engineering Reliability Manual Standard Operating Procedures for Production Operations & Incident Response 1. Incident Severity Classification & Response SLAs AetherCloud categorizes production incidents into four severity tiers based on customer blast radius and data integrity risk. Every on-call engineer must assign a severity label within 10 minutes of alert acknowledgment. SEV-1 (Critical Outage): Complete unavailability of core authentication, payment checkout, or primary API gateway affecting more than 25 percent of active tenants. Initial acknowledgment SLA is 5 minutes, executive status update every 30 minutes, and mandatory war-room bridge on channel #inc-sev1. SEV-2 (Major Degradation): Partial service degradation, elevated 5xx error rates above 3 percent, or regional latency exceeding 2,500 ms for at least 10 minutes.
+--- Sample chunk 2 ---
+id: p01_c001 | metadata: page 1
+Initial acknowledgment SLA is 15 minutes with hourly stakeholder updates. SEV-3 (Minor Issue) and SEV-4 (Low Priority): Non-blocking UI defects, single-tenant configuration warnings, or scheduled batch delays with automatic retry. SEV-3 requires triage within 4 business hours; SEV-4 is queued into the next sprint backlog.
+
+============= STEP 4: EMBED =============
+Model: sentence-transformers/all-MiniLM-L6-v2 (SBERT)
+Embedding dimension: 384
+Vectors created: 18
+Time taken: 0.07 s
+
+============= STEP 5: VECTOR STORE =============
+Store: ChromaDB
+Collection / index name: scanned_doc_chunks
+Vectors stored: 18
+Distance metric: cosine
+
+============= STEP 6: RETRIEVE (HYBRID SEARCH) =============
+Question: Customers on /v2/infer are hitting ERR-4291 and getting throttled. How do I check Redis lag and give Enterprise users temporary burst headroom?
+Rank | Chunk id | Page | Dense rank | BM25 rank | RRF score
+1    | p03_c004 | 3    | 1          | 1         | 0.0328
+2    | p06_c010 | 6    | 6          | 3         | 0.0310
+3    | p01_c000 | 1    | 2          | 10        | 0.0304
+
+============= STEP 7: ANSWERS =============
+Q1: Customers on /v2/infer are hitting ERR-4291 and getting throttled. How do I check Redis lag and give Enterprise users temporary burst headroom?
+A1: To check Redis lag, use the command `acli rate-limit status --shard all` [Page 3]. To give Enterprise tier accounts temporary burst headroom, raise the burst quota using the flag `--burst-override 1800` [Page 3].
+Sources: p03_c004, p06_c010, p01_c000
+Refused: NO (top dense score 0.60, threshold 0.22)
+-------
+Q2: Our primary us-east-1 PostgreSQL region went down. How do I promote us-west-2 without split-brain?
+A2: To promote us-west-2 without split-brain corruption when the primary region suffers an unrecoverable control-plane outage lasting more than 5 minutes, you must execute the following command:
+
+`pg-promote --cluster prod-ledger --target us-west-2 --fence-old-primary` [Page 4]
+Sources: p04_c006, p02_c002, p02_c003
+Refused: NO (top dense score 0.49, threshold 0.22)
+-------
+Q3 (out of scope): What is AetherCloud's annual dental insurance reimbursement cap for remote employees?
+A3: I cannot answer this question based on the provided document, as the retrieved pages do not contain this information.
+Sources: p01_c000, p08_c015, p05_c008
+Refused: YES (top dense score 0.40, threshold 0.22)
+
+============= STEP 8: EVALUATION (K = 3) =============
+Pipeline: Naive RAG
+ID  | Hit@3 | RR   | Correctness | Faithfulness | Refused
+Q01 | 1     | 1.00 | 0.57        | 0.57         | no
+Q02 | 1     | 1.00 | 0.77        | 0.46         | no
+Q03 | 1     | 1.00 | 0.96        | 0.65         | no
+Q04 | 1     | 1.00 | 0.63        | 0.71         | no
+Q05 | 1     | 1.00 | 0.76        | 0.72         | no
+Q06 | 1     | 0.50 | 0.88        | 0.50         | no
+Q07 | 1     | 1.00 | 0.00        | 1.00         | yes
+Q08 | 1     | 1.00 | 0.54        | 0.83         | no
+Q09 | 1     | 1.00 | 0.68        | 0.66         | no
+Q10 | -     | -    | -           | -            | yes
+Q11 | -     | -    | -           | -            | yes
+Q12 | -     | -    | -           | -            | yes
+
+Pipeline: Required (Hybrid)
+ID  | Hit@3 | RR   | Correctness | Faithfulness | Refused
+Q01 | 1     | 1.00 | 0.76        | 0.87         | no
+Q02 | 1     | 1.00 | 0.87        | 0.92         | no
+Q03 | 1     | 1.00 | 0.94        | 0.61         | no
+Q04 | 1     | 1.00 | 0.60        | 0.46         | no
+Q05 | 1     | 1.00 | 0.92        | 0.71         | no
+Q06 | 1     | 1.00 | 0.88        | 0.67         | no
+Q07 | 1     | 1.00 | 0.85        | 0.95         | no
+Q08 | 1     | 1.00 | 0.57        | 0.69         | no
+Q09 | 1     | 1.00 | 0.78        | 0.71         | no
+Q10 | -     | -    | -           | -            | yes
+Q11 | -     | -    | -           | -            | yes
+Q12 | -     | -    | -           | -            | yes
+
+----------- SUMMARY -----------
+Pipeline          | Hit@3 | MRR  | Correctness | Faithfulness | Refusal rate
+Naive RAG         | 1.00  | 0.94 | 0.73        | 0.76         | 1.00 (3 of 3)
+Required (Hybrid) | 1.00  | 1.00 | 0.85        | 0.80         | 1.00 (3 of 3)
+Wrongly refused in-scope questions: Naive 1 | Required 0
+Average time per question: Naive 1.25 s | Required 4.47 s
+Saved per-question results to results.csv
+
+============= RUN COMPLETE: 83.9 s =============
